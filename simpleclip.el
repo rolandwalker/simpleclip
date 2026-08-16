@@ -340,12 +340,15 @@ in GNU Emacs 24.1 or higher."
           (and (and (featurep 'mac)
                  (fboundp 'x-get-selection))
             (x-get-selection 'CLIPBOARD 'NSStringPboardType))
-          ;; todo, this should try more than one request type, as in gui--selection-value-internal
-          (and (fboundp 'gui-get-selection)
-            (gui-get-selection 'CLIPBOARD (car x-select-request-type)))
-          ;; todo, this should try more than one request type, as in gui--selection-value-internal
-          (and (fboundp 'x-get-selection)
-            (x-get-selection 'CLIPBOARD (car x-select-request-type))))))
+          ;; Mirror `gui--selection-value-internal': try each clipboard
+          ;; data type in order, falling back from UTF-8 to legacy targets.
+          (simpleclip--get-selection-contents
+           (window-system)
+           (lambda (type)
+             (or (and (fboundp 'gui-get-selection)
+                      (gui-get-selection 'CLIPBOARD type))
+                 (and (fboundp 'x-get-selection)
+                      (x-get-selection 'CLIPBOARD type))))))))
        (t
         (error "Clipboard support not available")))
     (error
@@ -369,6 +372,25 @@ in GNU Emacs 24.1 or higher."
            (error "Clipboard support not available")))
        (error
         (error "Clipboard support not available"))))))
+
+(defun simpleclip--get-selection-contents (win-system get-selection)
+  "Get clipboard contents using selection target fallback.
+WIN-SYSTEM is the current window-system symbol. GET-SELECTION is
+a function (TYPE) that returns the selection for that data type.
+Mirrors `gui--selection-value-internal'."
+  (when (memq win-system '(x pgtk haiku))
+    (let ((request-type (or x-select-request-type
+                            '(UTF8_STRING COMPOUND_TEXT STRING text/plain\;charset=utf-8)))
+          text)
+      (with-demoted-errors "simpleclip--get-selection-contents: %S"
+        (if (consp request-type)
+            (while (and request-type (not text))
+              (setq text (funcall get-selection (car request-type)))
+              (setq request-type (cdr request-type)))
+          (setq text (funcall get-selection request-type))))
+      (when text
+        (remove-text-properties 0 (length text) '(foreign-selection nil) text))
+      text)))
 
 ;;;###autoload
 (defun simpleclip-set-contents (str-val)
