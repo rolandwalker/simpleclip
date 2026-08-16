@@ -142,6 +142,51 @@
       (simpleclip-set-contents kept))))
 
 
+;;; Unicode / X selection target fallback
+
+(defvar simpleclip-test-latin1-emoji
+  (string 240 159 153 130)
+  "Raw UTF-8 bytes of U+1F642 as a unibyte string.")
+
+(defun simpleclip-test--make-selection-reader (selections)
+  "Return a fake selection reader backed by hash table SELECTIONS."
+  (lambda (type)
+    (gethash type selections)))
+
+(ert-deftest simpleclip-get-contents-utf8-fallback nil
+  "When `x-select-request-type' is nil, prefer UTF8_STRING over STRING.
+This mirrors `gui--selection-value-internal' and avoids interpreting
+UTF-8 bytes as Latin-1."
+  (let ((selections (make-hash-table :test 'equal))
+        (x-select-request-type nil))
+    (puthash 'UTF8_STRING "🙂" selections)
+    (puthash 'STRING simpleclip-test-latin1-emoji selections)
+    (should (equal (simpleclip--get-selection-contents
+                    'x
+                    (simpleclip-test--make-selection-reader selections))
+                   "🙂"))))
+
+(ert-deftest simpleclip-get-contents-utf8-fallback-order nil
+  "Fall back to STRING when UTF8_STRING is unavailable."
+  (let ((selections (make-hash-table :test 'equal))
+        (x-select-request-type nil))
+    (puthash 'STRING simpleclip-test-latin1-emoji selections)
+    (should (equal (simpleclip--get-selection-contents
+                    'x
+                    (simpleclip-test--make-selection-reader selections))
+                   simpleclip-test-latin1-emoji))))
+
+(ert-deftest simpleclip-get-contents-explicit-string nil
+  "When `x-select-request-type' is `STRING', use exactly that target."
+  (let ((selections (make-hash-table :test 'equal))
+        (x-select-request-type 'STRING))
+    (puthash 'STRING simpleclip-test-latin1-emoji selections)
+    (should (equal (simpleclip--get-selection-contents
+                    'x
+                    (simpleclip-test--make-selection-reader selections))
+                   simpleclip-test-latin1-emoji))))
+
+
 ;;
 ;; Emacs
 ;;
